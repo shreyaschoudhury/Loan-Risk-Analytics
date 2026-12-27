@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import sqlite3
+from pathlib import Path
 import matplotlib.pyplot as plt
 
 st.title("Loan Risk Analytics Dashboard")
@@ -12,11 +13,30 @@ st.set_page_config(
 )
 st.write("An interactive analysis of 9578 historical loan repayment trends. Presented by Shreyas Choudhury")
 
-database = sqlite3.connect("loans.db")
-data = pd.read_sql_query("SELECT * FROM lending_club" , database)
+@st.cache_data(show_spinner="Loading historical loans…")
+def load_loans():
+    # Use the local SQLite database when available.
+    if Path("loans.db").exists():
+        database = sqlite3.connect("loans.db")
+        try:
+            if database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lending_club'").fetchone():
+                return pd.read_sql_query("SELECT * FROM lending_club", database)
+        finally:
+            database.close()
+
+    # Streamlit Cloud starts without the generated database.
+    source = "https://raw.githubusercontent.com/tdanimals/Lending-Club-Project/9f4311460a15e07300d0ee046ee93104891bcd08/loan_data.csv"
+    loans = pd.read_csv(source)
+    loans["fico_rating"] = pd.cut(loans["fico"], [299, 579, 669, 739, 799, 850],
+                                  labels=["Poor", "Fair", "Good", "Very Good", "Exceptional"])
+    loans["dti_rating"] = pd.cut(loans["dti"], [0, 5, 10, 15, 20, 25, 30], include_lowest=True,
+                                 labels=["Very Low", "Low", "Moderate", "Elevated", "High", "Very High"])
+    loans["interest_rating"] = pd.cut(loans["int.rate"], [0, .08, .12, .16, .20, .25],
+                                      labels=["Very Low", "Low", "Moderate", "High", "Very High"])
+    return loans
 
 
-database.close()
+data = load_loans()
 
 st.sidebar.header("Filters")
 
